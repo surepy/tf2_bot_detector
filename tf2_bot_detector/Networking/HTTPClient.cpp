@@ -328,7 +328,7 @@ namespace
 			while (true)
 			{
 				std::vector<Transfer*> ready;
-				auto nextReady = http_clock_t::time_point::max();
+				auto nextReady = (http_clock_t::time_point::max)();
 				{
 					std::lock_guard lock(m_Mutex);
 					if (m_Stopping)
@@ -355,11 +355,11 @@ namespace
 				// or Enqueue/the destructor wakes us.
 				auto wait = 1000ms;
 				if (long curlTimeout = -1; curl_multi_timeout(m_Multi.get(), &curlTimeout) == CURLM_OK && curlTimeout >= 0)
-					wait = std::min(wait, std::chrono::milliseconds(curlTimeout));
-				if (nextReady != http_clock_t::time_point::max())
+					wait = (std::min)(wait, std::chrono::milliseconds(curlTimeout));
+				if (nextReady != (http_clock_t::time_point::max)())
 				{
-					wait = std::min(wait, std::chrono::ceil<std::chrono::milliseconds>(
-						std::max<http_clock_t::duration>(nextReady - http_clock_t::now(), 0ms)));
+					wait = (std::min)(wait, std::chrono::ceil<std::chrono::milliseconds>(
+						(std::max<http_clock_t::duration>)(nextReady - http_clock_t::now(), 0ms)));
 				}
 				if (wait > 0ms)
 					curl_multi_poll(m_Multi.get(), nullptr, 0, static_cast<int>(wait.count()), nullptr);

@@ -113,7 +113,7 @@ namespace
 					std::unique_lock lock(m_Mutex);
 					++m_Entered;
 					++m_Active;
-					m_MaxActive = std::max(m_MaxActive, m_Active);
+					m_MaxActive = (std::max)(m_MaxActive, m_Active);
 					m_Ports.insert(request.remote_port);
 					m_StartTimes.push_back(std::chrono::steady_clock::now());
 					m_CV.notify_all();
