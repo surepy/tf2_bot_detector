@@ -2,57 +2,40 @@
 
 Living task list. Historical context for the mh_stuff work lives in `migration.md`.
 
-## Drop cpprestsdk (replace HTTP transport)
+## HTTP transport migration
 
-**Why:** cpprestsdk is archived by Microsoft and was **removed from vcpkg** upstream
-(`9ceec72e0a [cpprestsdk, azure-storage-cpp] Deindex (#52130)`). Our pinned baseline
-(`2537044…`, 2022-10-28) still has it at **2.10.18**, which uses `stdext::checked_array_iterator`
-— removed in the VS 2026 / MSVC 14.51 toolset, so it fails to compile on newer toolchains
-(the reason CI is pinned to `windows-2022`, see below). Upstream did patch it
-(`#51750`, in 2.10.19) but then deindexed it, so bumping the baseline is not a durable path.
+cpprestsdk was removed because it is archived, deindexed from upstream vcpkg, and
+incompatible with newer MSVC headers. The initial cpp-httplib replacement then hit
+its Windows 10 minimum; the application still targets Windows 8.1.
 
-**Scope is small and isolated** — only `tf2_bot_detector/Networking/HTTPClient.cpp` touches
-cpprestsdk. Everything around it is transport-agnostic:
-- Public interface `IHTTPClient` (`GetString` / `GetStringAsync → mh::task<std::string>` /
-  `GetRequestCounts`) leaks no cpprest types.
-- Error types `http_error` / `HTTPResponseCode` / `URL` (`HTTPHelpers.h`) are built on
-  `mh::error_condition_exception` + nlohmann — no cpprest.
-- ~10 call sites (SteamAPI, LogsTFAPI, GithubAPI, ConfigHelpers, SteamHistoryAPI) only
-  `co_await GetStringAsync(...)`. No call-site churn.
-- The throttle/retry/counting logic (bulk of HTTPClient.cpp) stays as-is.
+**Current transport: libcurl's multi interface.** `HTTPClient.cpp` runs every
+transfer on one I/O thread with no cap on concurrent requests; per-host dispatch
+throttling, the retry policy, and request counters are unchanged. Idle connections
+are shared through the multi handle's cache. Coroutines resume on a small
+completion pool so slow continuations never stall the I/O loop.
 
-cpprest is used only for: per-host `web::http::client::http_client` (cached by
-`GetSchemeHostPort`), `request(GET, path)`, `status_code()`, `extract_utf8string`,
-`http_exception`, and `utility::conversions::to_string_t`.
+The callback, checked curl options, and handle/global lifecycle add some adapter
+code, but preserve the existing public `IHTTPClient` interface and call sites.
+On Windows the vcpkg `curl[ssl,brotli]` dependency disables default features: HTTP/HTTPS
+only, Schannel, and gzip/Brotli decoding. On Linux the binary links the distro's shared
+`libcurl.so.4` (>= 8.4, checked by CMake) so TLS uses the system's OpenSSL and CA store.
+The AppImage does not bundle it or its dependencies. Requests require TLS 1.2 or later
+and verify certificates and hostnames.
 
-**Recommendation: cpp-httplib over libcurl.**
-- `HTTPClient.cpp:1-2` already define `CPPHTTPLIB_OPENSSL_SUPPORT` / `CPPHTTPLIB_ZLIB_SUPPORT`,
-  and cpp-httplib was already trialed here (it was in the deleted nuget binary cache). It's just
-  not in `vcpkg.json` / CMake currently.
-- `res->body` is already a UTF-8 `std::string` → deletes every `utility::conversions::to_string_t`
-  call (the UTF-16 dance only existed because cpprest uses `wstring` on Windows).
-- Header-only, `Get(path)` is one call; no write callbacks / handle lifecycle.
-- libcurl is heavier here: write-callback boilerplate, `curl_global_init`, and a `CURL*` easy
-  handle can't be shared across threads (breaks the per-host cache + thread-pool offload). No
-  functional gain for a GET-only use case.
-
-**Async bridge is already solved:** both libcurl and cpp-httplib are blocking, but
-`mh::thread_pool::add_task(fn)` returns an `mh::task<T>` you can `co_await` (runs the blocking
-call on a pool thread, resumes the coroutine on completion). This also **deletes the
-`#ifdef __linux__ … co_await … #else pplawait …` split** (HTTPClient.cpp:168-182) and `pplawait.h`.
-
-**Steps:**
-- [ ] Add cpp-httplib to `vcpkg.json`; swap `find_package(cpprestsdk)` / `cpprestsdk::cpprest`
-      in `tf2_bot_detector/CMakeLists.txt:378,392` for cpp-httplib.
-- [ ] Rewrite the ~50 transport lines in `HTTPClient.cpp` (cache `httplib::Client` per
-      scheme+host+port; `co_await pool.add_task([cli,path]{ return cli->Get(path); })`; map
-      `!res`/`res.error()` to the retry path and `res->status` to `http_error`).
-- [ ] Remove the `cpprestsdk` dep from `vcpkg.json`.
-- [ ] Set `set_connection_timeout` / `set_read_timeout`; add `CPPHTTPLIB_BROTLI_SUPPORT` if brotli
-      response decoding parity with cpprest's `compression` feature is wanted.
-- [ ] Note: `httplib::Client` serializes requests via an internal socket mutex — fine given
-      per-host throttling already mostly serializes, but worth verifying under concurrency.
-- [ ] Once done, CI can move back off the `windows-2022` pin to `windows-latest`.
+- [x] Remove cpprestsdk from production code and dependencies.
+- [x] Replace the production httplib client with libcurl; retain the worker/retry flow.
+- [x] Keep the Windows 8.1 API target rather than raise it for the HTTP library.
+- [x] Make cpp-httplib an optional, TLS-free loopback server fixture through the
+      `http-tests` vcpkg feature, selected by `TF2BD_ENABLE_HTTP_TESTS` before `project()`.
+      Only that fixture translation unit targets Windows 10 on Windows; production
+      HTTP sources keep the application's API target. Windows tests check Schannel.
+- [x] Build Linux Release, pass the six loopback transport test cases, and verify
+      HTTPS against the public GitHub release endpoint with certificate checks enabled.
+- [ ] Validate the exact Windows release build and its live API requests on Windows
+      8.1 and, as a best effort, Windows 7 SP1. The API target alone cannot guarantee
+      compatibility of the compiler runtime and all bundled dependencies.
+- [ ] Audit MSVC/runtime compatibility before moving Windows CI to `windows-latest`.
+      Keep `windows-2022` for now to avoid accidentally raising the release floor.
 
 ### Follow-on: one ImGui frontend for native and browser builds
 
@@ -74,6 +57,25 @@ the same `MainWindow.cpp` (and its supporting UI code) should compile in both ta
       font/texture loading and no native OpenGL 4.3/Glad dependency. Test it in the intended
       in-game browser before porting the entire UI.
 
+## Console log reading blocks the UI thread (#62, show stopper)
+
+A Windows dump of 1.7.0.250 showed the UI thread blocked in one `ReadFile` on `console.log`
+for ~30–40 s. The call chain was `ConsoleLogParser::Update()` → `Parse()` → `fread`, and
+every other thread was idle. The tf2bd log shows a 44 s gap, then chat sent seconds apart
+all logged in the same second. TF2 froze at the same time: either it blocks writing the same
+file (`-condebug`), or RCON backs up while our main thread is stuck. The cause is a stall
+below the app (antivirus scanning, a slow disk, a filter driver). Not a libcurl regression:
+the code is unchanged from `custom`.
+
+- [ ] Read `console.log`, and probably parse it, on a worker thread, and hand parsed lines
+      to the UI thread through a queue. A stalled read then only delays updates.
+- [ ] Make sure nothing the game waits on (RCON traffic) depends on the UI thread pumping.
+- [ ] `Parse()`'s 50 ms limit is only checked between 4 KB chunks, so one slow `fread` or
+      `ParseChunk` (the regex rescans a growing `m_FileLineBuf`) can run far past it.
+- [ ] To confirm the trigger on the affected machine, exclude TF2's `tf/` folder from
+      Defender, or watch Resource Monitor → Disk during a freeze. To catch a freeze,
+      run `procdump -h -ma -n 3 -w tf2_bot_detector.exe`.
+
 ## Player-list and UI work
 
 - [ ] Build player-list management as new UI work. The abandoned
@@ -84,6 +86,64 @@ the same `MainWindow.cpp` (and its supporting UI code) should compile in both ta
 - [ ] Add a marked-friends detail view: for a selected player, list each marked friend by
       SteamID/name, their marks, and the source list(s). The tooltip currently shows only
       counts by mark; handle private or unavailable friends data explicitly.
+
+- [ ] Port the last legacy `ImGui::Columns` use (`MainWindow.cpp`, the two-pane
+      `MainWindowSplit`) to `BeginTable(..., Resizable | BordersInnerV | SizingStretchSame)`.
+      Every pane is already a child window, so it's ~15 lines. Call `EndTable()` only when
+      `BeginTable()` returned true. Check cell padding, and the chat/app-log height with the
+      app log on and off. This also starts saving the split position in the `.ini`.
+      Not needed for the ImGui bump, since 1.93 still has `Columns`.
+
+### Requested Feature: Log of join / leave players.
+
+#### Joining
+
+- [ ] add a line/linetype for `{} connected`, easy.
+
+#### Leaving
+
+- [ ] Remove `ServerDroppedPlayerLine` (and its `ConsoleLineType`, `WorldState` case, and the
+      unused `OnPlayerDroppedFromServer` event): `Dropped %s from server (%s)` is only printed
+      by the server, so clients in MM never see it.
+- [ ] Detect player leaves by diffing consecutive `tf_lobby_debug` dumps (already parsed via
+      `LobbyHeaderLine`/`LobbyMemberLine`). Snapshot SteamIDs when a dump completes. Reset the
+      slots on each header instead of `resize()` (stale entries linger). Skip diffs across
+      lobby `Created`/`Destroyed` and incomplete dumps. No leave reason is available, and
+      crashed players may keep their slot for a while.
+
+## ImGui bump (after the libcurl branch merges)
+
+`submodules/imgui` is pinned at v1.91.0-docking (2024-07-30); upstream docking is at v1.93.1.
+Issue #56 (`!!!!` chat lines wrap one character per line) is ocornut/imgui#8139, fixed in
+1.92.6. Go straight to 1.93.1-docking: past 1.92.6 it's only a few more renames.
+
+- [ ] Fix the compile breaks:
+      - `ImGui::GetCurrentFontScale()` (`UI/ImGui_TF2BotDetector.cpp`) uses the removed
+        `io.FontGlobalScale` / `g.FontBaseSize`.
+      - `io.FontGlobalScale` → `style.FontScaleMain` in `MainWindow.cpp` (`OnImGuiInit`, the
+        per-frame set) and the "Global UI Scale" slider in `SettingsWindow.cpp`.
+      - `ImGuiSelectableFlags_DontClosePopups` → `ImGuiSelectableFlags_NoAutoClosePopups`
+        (`MainWindow.cpp` credits popup).
+      - `SetItemAllowOverlap()` → `SetNextItemAllowOverlap()` before the item
+        (`MainWindow.Scoreboard.cpp`, avatar tooltip).
+      - The `Combo` template in `UI/ImGui_TF2BotDetector.h` uses the old
+        `bool(*)(void*, int, const char**)` getter; the new one is `const char*(*)(void*, int)`.
+- [ ] Rework `MainWindow::SetupFonts()` for the 1.92 font system:
+      - Drop the glyph-range builder and the `Fonts->Build()` call (with the CJK ranges,
+        `Build()` would preload every glyph).
+      - Use `AddFontDefaultBitmap()` to keep ProggyClean pixel-exact.
+      - `PushFont(font)` → `PushFont(font, font->LegacySize)`.
+      - Optional: collapse the fixed 10/13/14/20/24/26px fonts into one per family plus a size.
+- [ ] Scoreboard icons use the `Image(..., tint_col)` overload, now a legacy redirect →
+      `ImageWithBg`.
+- [ ] Pass `ImGuiPopupFlags_MouseButtonRight` explicitly in `BeginPopupContextItemScope`
+      instead of a literal `1`.
+- [ ] Check after upgrading:
+      - Saved table/dock layout in the `.ini` resets once (CRC32 change in 1.91.6, `###`
+        hashing change in 1.92.6).
+      - `Separator()` is no longer zero-height (1.92.7), so footer/status-bar sizing may
+        now scroll by 1px.
+      - OpenGL3 no longer auto-detects `GL_CLIP_ORIGIN` (1.93.0).
 
 ## Debugging and tests
 
@@ -120,7 +180,7 @@ for both reads and writes; no read/write split, no XDG, no separate data dir.
       beside the `.AppImage`) as `tf2-bot-detector_appimage_*`.
 
 **Remaining / nice-to-have:**
-- [ ] Replace the icon — currently a 32px `.ico` frame upscaled to 256 (blurry); want proper hi-res art.
+            
 - [ ] Test on a few distros (older glibc especially) — see if `libstdc++`/`libgcc_s` bundling is
       enough or if more compat work is needed.
 - [ ] Discord on Linux: current static build excludes discord (`platform: "!static"`); when shipping
@@ -133,10 +193,9 @@ for both reads and writes; no read/write split, no XDG, no separate data dir.
 
 ## CI
 
-- [x] Removed the stale `submodules/mh_stuff/libmh-stuff.so` staging copy from
-      `build-linux.yml`; the build-artifact staging step now copies only the executable.
-- [ ] Move CI Windows runner back to `windows-latest` after cpprestsdk is dropped (currently
-      pinned to `windows-2022` to dodge the VS 2026 `stdext` removal).
+- [ ] Audit the compiler/runtime Windows minimum before changing `windows-2022` to
+      `windows-latest`; dropping cpprestsdk alone does not establish compatibility
+      with Windows 8.1 or Windows 7 SP1 on a newer toolset.
 
 ## Carried over from migration.md (still open)
 
@@ -153,16 +212,9 @@ for both reads and writes; no read/write split, no XDG, no separate data dir.
 - [ ] **Optional: de-`mh`-ify** — move the vendored `mh/` headers under their own namespace if
       full de-mh-ification is wanted (kept `mh::` to minimize churn).
 
-## Done this session (for reference)
 
-- [x] `submodules/mh_stuff` gitlink was already removed; cleaned up its stale `.gitmodules` entry.
-- [x] SourceRCON `mh::locked_value<srcon_addr>` → plain value + `std::mutex` (fork `f0275ed`).
-- [x] Pruned unused vendored `mh/` headers (deleted 17; closure now 59/59, no dead files).
-- [x] CI: pinned Windows runner to `windows-2022`; removed NuGet binary caching from both
-      workflows (+ vestigial `VCPKG_CACHE_VERSION`).
-- [x] Deleted all 117 stale vcpkg binary-cache nuget packages from GitHub Packages.
-
-## Ideas
+## (Unhinged) Ideas
+random bullshit, go!
 
 - [ ] Copy [NetHook2](https://github.com/SteamRE/SteamKit/tree/master/Resources/NetHook2)'s
       implementation to get a better TF2 game state from packet data.

@@ -2,7 +2,7 @@
 name: Bug report
 about: Create a report to report an issue or bug
 title: "[BUG]"
-labels: 'Priority: Medium, Type: Bug'
+labels: 'bug'
 assignees: ''
 
 ---
@@ -32,3 +32,7 @@ assignees: ''
 
 **Additional context**
 > Add any other context about the problem here.
+
+**LLM usage**
+> If an LLM was used, name the model and what it did (e.g. wrote the issue text, analyzed logs or a crash dump). 
+> if not, write "None".
