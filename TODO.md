@@ -57,6 +57,25 @@ the same `MainWindow.cpp` (and its supporting UI code) should compile in both ta
       font/texture loading and no native OpenGL 4.3/Glad dependency. Test it in the intended
       in-game browser before porting the entire UI.
 
+## Console log reading blocks the UI thread (#62, show stopper)
+
+A Windows dump of 1.7.0.250 showed the UI thread blocked in one `ReadFile` on `console.log`
+for ~30–40 s. The call chain was `ConsoleLogParser::Update()` → `Parse()` → `fread`, and
+every other thread was idle. The tf2bd log shows a 44 s gap, then chat sent seconds apart
+all logged in the same second. TF2 froze at the same time: either it blocks writing the same
+file (`-condebug`), or RCON backs up while our main thread is stuck. The cause is a stall
+below the app (antivirus scanning, a slow disk, a filter driver). Not a libcurl regression:
+the code is unchanged from `custom`.
+
+- [ ] Read `console.log`, and probably parse it, on a worker thread, and hand parsed lines
+      to the UI thread through a queue. A stalled read then only delays updates.
+- [ ] Make sure nothing the game waits on (RCON traffic) depends on the UI thread pumping.
+- [ ] `Parse()`'s 50 ms limit is only checked between 4 KB chunks, so one slow `fread` or
+      `ParseChunk` (the regex rescans a growing `m_FileLineBuf`) can run far past it.
+- [ ] To confirm the trigger on the affected machine, exclude TF2's `tf/` folder from
+      Defender, or watch Resource Monitor → Disk during a freeze. To catch a freeze,
+      run `procdump -h -ma -n 3 -w tf2_bot_detector.exe`.
+
 ## Player-list and UI work
 
 - [ ] Build player-list management as new UI work. The abandoned
@@ -67,6 +86,13 @@ the same `MainWindow.cpp` (and its supporting UI code) should compile in both ta
 - [ ] Add a marked-friends detail view: for a selected player, list each marked friend by
       SteamID/name, their marks, and the source list(s). The tooltip currently shows only
       counts by mark; handle private or unavailable friends data explicitly.
+
+- [ ] Port the last legacy `ImGui::Columns` use (`MainWindow.cpp`, the two-pane
+      `MainWindowSplit`) to `BeginTable(..., Resizable | BordersInnerV | SizingStretchSame)`.
+      Every pane is already a child window, so it's ~15 lines. Call `EndTable()` only when
+      `BeginTable()` returned true. Check cell padding, and the chat/app-log height with the
+      app log on and off. This also starts saving the split position in the `.ini`.
+      Not needed for the ImGui bump, since 1.93 still has `Columns`.
 
 ## ImGui bump (after the libcurl branch merges)
 
