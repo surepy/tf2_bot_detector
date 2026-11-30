@@ -20,7 +20,7 @@ include(cmake/init-preproject.cmake)
 	project(tf2_bot_detector)
 include(cmake/init-postproject.cmake)
 
-if (TF2BD_ENABLE_TESTS OR TF2BD_ENABLE_HTTP_TESTS OR TF2BD_ENABLE_PLAYERLIST_TESTS)
+if (TF2BD_ENABLE_TESTS OR TF2BD_ENABLE_HTTP_TESTS)
 	enable_testing()
 endif()
 
