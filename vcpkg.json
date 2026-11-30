@@ -17,6 +17,18 @@
       "version>=": "6.1-1.9.2"
     },
     {
+      "$comment": "SDL only needs the libdbus client; the default systemd feature pulls libsystemd and its autotools/meson/python build chain.",
+      "name": "dbus",
+      "default-features": false,
+      "platform": "linux"
+    },
+    {
+      "$comment": "No zip encryption is used; default-aes would statically link OpenSSL on Linux.",
+      "name": "libzip",
+      "default-features": false,
+      "features": [ "bzip2" ]
+    },
+    {
       "name": "fmt",
       "version>=": "10.2.1"
     },
@@ -41,12 +53,15 @@
       "features": [
         "ssl",
         "brotli"
-      ]
+      ],
+      "$comment": "Linux links the distro's libcurl (>= 8.4) so TLS uses the system CA store.",
+      "platform": "!linux"
     },
     {
       "$comment": "curl's CMake integration needs Brotli's unsuffixed library targets.",
       "name": "brotli",
-      "version>=": "1.1.0"
+      "version>=": "1.1.0",
+      "platform": "!linux"
     },
     "zlib"
   ],
@@ -68,5 +83,5 @@
       "version": "10.2.1"
     }
   ],
-  "builtin-baseline": "253704407ae68efa37bf8f5b59b3e06dd40d3d3f"
+  "builtin-baseline": "9eec002df1cd109f8f104cd966a763daf9751489"
 }

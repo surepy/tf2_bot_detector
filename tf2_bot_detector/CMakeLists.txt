@@ -377,7 +377,13 @@ find_package(fmt CONFIG REQUIRED)
 find_package(BZip2 REQUIRED)
 find_package(SQLiteCpp CONFIG REQUIRED)
 find_package(ZLIB REQUIRED)
-find_package(CURL 8.20 CONFIG REQUIRED)
+if (CMAKE_SYSTEM_NAME STREQUAL "Linux")
+	# Use the distro's shared libcurl: it is built against the system TLS library and
+	# knows where that distro keeps its CA certificates. 8.4 adds curl_multi_get_handles.
+	find_package(CURL 8.4 REQUIRED)
+else()
+	find_package(CURL 8.20 CONFIG REQUIRED)
+endif()
 
 target_link_libraries(tf2_bot_detector PRIVATE
 	tf2_bot_detector::common
