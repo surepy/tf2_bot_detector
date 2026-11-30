@@ -94,6 +94,15 @@ the code is unchanged from `custom`.
       app log on and off. This also starts saving the split position in the `.ini`.
       Not needed for the ImGui bump, since 1.93 still has `Columns`.
 
+- [ ] Remove `ServerDroppedPlayerLine` (and its `ConsoleLineType`, `WorldState` case, and the
+      unused `OnPlayerDroppedFromServer` event): `Dropped %s from server (%s)` is only printed
+      by the server, so clients in MM never see it.
+- [ ] Detect player leaves by diffing consecutive `tf_lobby_debug` dumps (already parsed via
+      `LobbyHeaderLine`/`LobbyMemberLine`). Snapshot SteamIDs when a dump completes. Reset the
+      slots on each header instead of `resize()` (stale entries linger). Skip diffs across
+      lobby `Created`/`Destroyed` and incomplete dumps. No leave reason is available, and
+      crashed players may keep their slot for a while.
+
 ## ImGui bump (after the libcurl branch merges)
 
 `submodules/imgui` is pinned at v1.91.0-docking (2024-07-30); upstream docking is at v1.93.1.
