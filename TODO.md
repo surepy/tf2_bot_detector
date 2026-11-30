@@ -94,6 +94,14 @@ the code is unchanged from `custom`.
       app log on and off. This also starts saving the split position in the `.ini`.
       Not needed for the ImGui bump, since 1.93 still has `Columns`.
 
+### Requested Feature: Log of join / leave players.
+
+#### Joining
+
+- [ ] add a line/linetype for `{} connected`, easy.
+
+#### Leaving
+
 - [ ] Remove `ServerDroppedPlayerLine` (and its `ConsoleLineType`, `WorldState` case, and the
       unused `OnPlayerDroppedFromServer` event): `Dropped %s from server (%s)` is only printed
       by the server, so clients in MM never see it.
@@ -172,7 +180,7 @@ for both reads and writes; no read/write split, no XDG, no separate data dir.
       beside the `.AppImage`) as `tf2-bot-detector_appimage_*`.
 
 **Remaining / nice-to-have:**
-- [ ] Replace the icon — currently a 32px `.ico` frame upscaled to 256 (blurry); want proper hi-res art.
+            
 - [ ] Test on a few distros (older glibc especially) — see if `libstdc++`/`libgcc_s` bundling is
       enough or if more compat work is needed.
 - [ ] Discord on Linux: current static build excludes discord (`platform: "!static"`); when shipping
@@ -185,8 +193,6 @@ for both reads and writes; no read/write split, no XDG, no separate data dir.
 
 ## CI
 
-- [x] Removed the stale `submodules/mh_stuff/libmh-stuff.so` staging copy from
-      `build-linux.yml`; the build-artifact staging step now copies only the executable.
 - [ ] Audit the compiler/runtime Windows minimum before changing `windows-2022` to
       `windows-latest`; dropping cpprestsdk alone does not establish compatibility
       with Windows 8.1 or Windows 7 SP1 on a newer toolset.
@@ -206,16 +212,9 @@ for both reads and writes; no read/write split, no XDG, no separate data dir.
 - [ ] **Optional: de-`mh`-ify** — move the vendored `mh/` headers under their own namespace if
       full de-mh-ification is wanted (kept `mh::` to minimize churn).
 
-## Done this session (for reference)
 
-- [x] `submodules/mh_stuff` gitlink was already removed; cleaned up its stale `.gitmodules` entry.
-- [x] SourceRCON `mh::locked_value<srcon_addr>` → plain value + `std::mutex` (fork `f0275ed`).
-- [x] Pruned unused vendored `mh/` headers (deleted 17; closure now 59/59, no dead files).
-- [x] CI: pinned Windows runner to `windows-2022`; removed NuGet binary caching from both
-      workflows (+ vestigial `VCPKG_CACHE_VERSION`).
-- [x] Deleted all 117 stale vcpkg binary-cache nuget packages from GitHub Packages.
-
-## Ideas
+## (Unhinged) Ideas
+random bullshit, go!
 
 - [ ] Copy [NetHook2](https://github.com/SteamRE/SteamKit/tree/master/Resources/NetHook2)'s
       implementation to get a better TF2 game state from packet data.
