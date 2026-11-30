@@ -16,9 +16,11 @@ completion pool so slow continuations never stall the I/O loop.
 
 The callback, checked curl options, and handle/global lifecycle add some adapter
 code, but preserve the existing public `IHTTPClient` interface and call sites.
-The vcpkg `curl[ssl,brotli]` dependency disables default features: HTTP/HTTPS only,
-Schannel on desktop Windows, OpenSSL on Linux, and gzip/Brotli decoding. Requests
-require TLS 1.2 or later and verify certificates and hostnames.
+On Windows the vcpkg `curl[ssl,brotli]` dependency disables default features: HTTP/HTTPS
+only, Schannel, and gzip/Brotli decoding. On Linux the binary links the distro's shared
+`libcurl.so.4` (>= 8.4, checked by CMake) so TLS uses the system's OpenSSL and CA store.
+The AppImage does not bundle it or its dependencies. Requests require TLS 1.2 or later
+and verify certificates and hostnames.
 
 - [x] Remove cpprestsdk from production code and dependencies.
 - [x] Replace the production httplib client with libcurl; retain the worker/retry flow.
@@ -65,6 +67,40 @@ the same `MainWindow.cpp` (and its supporting UI code) should compile in both ta
 - [ ] Add a marked-friends detail view: for a selected player, list each marked friend by
       SteamID/name, their marks, and the source list(s). The tooltip currently shows only
       counts by mark; handle private or unavailable friends data explicitly.
+
+## ImGui bump (after the libcurl branch merges)
+
+`submodules/imgui` is pinned at v1.91.0-docking (2024-07-30); upstream docking is at v1.93.1.
+Issue #56 (`!!!!` chat lines wrap one character per line) is ocornut/imgui#8139, fixed in
+1.92.6. Go straight to 1.93.1-docking: past 1.92.6 it's only a few more renames.
+
+- [ ] Fix the compile breaks:
+      - `ImGui::GetCurrentFontScale()` (`UI/ImGui_TF2BotDetector.cpp`) uses the removed
+        `io.FontGlobalScale` / `g.FontBaseSize`.
+      - `io.FontGlobalScale` → `style.FontScaleMain` in `MainWindow.cpp` (`OnImGuiInit`, the
+        per-frame set) and the "Global UI Scale" slider in `SettingsWindow.cpp`.
+      - `ImGuiSelectableFlags_DontClosePopups` → `ImGuiSelectableFlags_NoAutoClosePopups`
+        (`MainWindow.cpp` credits popup).
+      - `SetItemAllowOverlap()` → `SetNextItemAllowOverlap()` before the item
+        (`MainWindow.Scoreboard.cpp`, avatar tooltip).
+      - The `Combo` template in `UI/ImGui_TF2BotDetector.h` uses the old
+        `bool(*)(void*, int, const char**)` getter; the new one is `const char*(*)(void*, int)`.
+- [ ] Rework `MainWindow::SetupFonts()` for the 1.92 font system:
+      - Drop the glyph-range builder and the `Fonts->Build()` call (with the CJK ranges,
+        `Build()` would preload every glyph).
+      - Use `AddFontDefaultBitmap()` to keep ProggyClean pixel-exact.
+      - `PushFont(font)` → `PushFont(font, font->LegacySize)`.
+      - Optional: collapse the fixed 10/13/14/20/24/26px fonts into one per family plus a size.
+- [ ] Scoreboard icons use the `Image(..., tint_col)` overload, now a legacy redirect →
+      `ImageWithBg`.
+- [ ] Pass `ImGuiPopupFlags_MouseButtonRight` explicitly in `BeginPopupContextItemScope`
+      instead of a literal `1`.
+- [ ] Check after upgrading:
+      - Saved table/dock layout in the `.ini` resets once (CRC32 change in 1.91.6, `###`
+        hashing change in 1.92.6).
+      - `Separator()` is no longer zero-height (1.92.7), so footer/status-bar sizing may
+        now scroll by 1px.
+      - OpenGL3 no longer auto-detects `GL_CLIP_ORIGIN` (1.93.0).
 
 ## Debugging and tests
 
