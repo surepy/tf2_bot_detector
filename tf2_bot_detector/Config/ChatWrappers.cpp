@@ -81,14 +81,20 @@ static constexpr const InvisCharsEntry INVISIBLE_CHARS[] =
 {
 	// 1 through 8 are reserved for color changing
 	//u8"\u180E", // Shows up in game, do not use
-	//u8"\u200C", // Renders as a visible "|" in some Linux chat fonts (#57)
 	//u8"\u2060", // Renders as a box in some Linux chat fonts (#57)
 	//u8"\u200D", // Join control: renders as a visible mark depending on surrounding chars (#57)
 
 	INVIS_CHAR_SEQ("\u200B"),
 	INVIS_CHAR_SEQ("\uFEFF"),
-	INVIS_CHAR_SEQ("\u00A0"), 
-	INVIS_CHAR_SEQ("\u3000"),
+
+	INVIS_CHAR_SEQ("\u000B"), // U+000B LINE TABULATION
+	INVIS_CHAR_SEQ("\u000C"), // U+000C FORM FEED
+
+	INVIS_CHAR_SEQ("\u00AD"), // U+00AD SOFT HYPHEN
+
+	// INVIS_CHAR_SEQ("\u061C"),  // arabic letter mark, annoying to deal with
+	// INVIS_CHAR_SEQ("\u00A0"),  // no-break space, shows up as a space and it looks really off
+	// INVIS_CHAR_SEQ("\u200C"),  // Renders as a visible "|" in some Linux chat fonts (#57)
 };
 
 #undef INVIS_CHAR_SEQ
