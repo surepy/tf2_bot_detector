@@ -6,6 +6,8 @@
 
 #include <mh/io/filesystem_helpers.hpp>
 
+#include <unistd.h>
+
 #include <cstdlib>
 #include <fstream>
 

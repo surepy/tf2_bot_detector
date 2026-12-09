@@ -40,12 +40,41 @@ cp "$ICON" "$APPDIR/tf2_bot_detector.png"
 # Bundle private, non-system shared libs (everything else is statically linked).
 # Leave the core system/loader and host graphics libs to the host.
 echo ">> bundling shared libs"
-ldd "$BIN" | awk '/=> \//{print $3}' | while read -r lib; do
-  case "$(basename "$lib")" in
-    libc.so.*|libm.so.*|libdl.so.*|libpthread.so.*|librt.so.*|ld-linux*) ;;  # host glibc
-    libGL*|libEGL*|libX11*|libxcb*|libwayland*|libdrm*) ;;                    # host graphics
-    *) cp -vL "$lib" "$APPDIR/usr/lib/" ;;
+DEPENDENCIES="$(ldd "$BIN")"
+if [[ "$DEPENDENCIES" == *"=> not found"* ]]; then
+  echo "Cannot package binary with missing shared libraries:" >&2
+  echo "$DEPENDENCIES" >&2
+  exit 1
+fi
+# ldd prints the whole transitive closure, so walk DT_NEEDED from the binary instead and
+# never descend into host libs. Otherwise libcurl's TLS stack (libssl, libnghttp2, ...)
+# would be bundled, and LD_LIBRARY_PATH would make the host libcurl load CI's copies.
+# This includes libdiscord_game_sdk.so when Discord integration is enabled.
+declare -A LIB_PATHS=()
+while read -r name path; do
+  LIB_PATHS["$name"]="$path"
+done < <(printf '%s\n' "$DEPENDENCIES" | awk '$2 == "=>" && $3 ~ /^\// {print $1, $3}')
+
+needed() { readelf -d "$1" | sed -n 's/.*(NEEDED).*\[\(.*\)\]/\1/p'; }
+
+declare -A SEEN=()
+QUEUE=( $(needed "$BIN") )
+while (( ${#QUEUE[@]} )); do
+  name="${QUEUE[0]}"; QUEUE=( "${QUEUE[@]:1}" )
+  [[ -n "${SEEN[$name]:-}" ]] && continue
+  SEEN["$name"]=1
+  case "$name" in
+    libc.so.*|libm.so.*|libdl.so.*|libpthread.so.*|librt.so.*|ld-linux*) continue ;;  # host glibc
+    libGL*|libEGL*|libX11*|libxcb*|libwayland*|libdrm*) continue ;;                    # host graphics
+    libcurl.so.*) continue ;;                                     # host libcurl (system TLS + CA store)
   esac
+  lib="${LIB_PATHS[$name]:-}"
+  if [[ -z "$lib" ]]; then
+    echo "Cannot resolve $name from ldd output" >&2
+    exit 1
+  fi
+  cp -vL "$lib" "$APPDIR/usr/lib/"
+  QUEUE+=( $(needed "$lib") )
 done
 
 echo ">> .desktop"
