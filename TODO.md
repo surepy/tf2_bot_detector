@@ -213,6 +213,31 @@ for both reads and writes; no read/write split, no XDG, no separate data dir.
       full de-mh-ification is wanted (kept `mh::` to minimize churn).
 
 
+## TF2 launch method / Steam overlay (UNDECIDED)
+
+TF2BD's Linux auto-launch goes through the SteamLinuxRuntime `run` (sniper) container,
+not the Steam client, so Steam's overlay hook (`gameoverlayrenderer.so`, injected via
+`LD_PRELOAD` by the client) never gets loaded — no overlay. The "launch TF2BD from
+Steam" feature (CHANGES.md: `<tf2bd exe> %command% -forward "<args>"` + auto-launch)
+has the same problem: Steam's shell string runs TF2BD, and TF2 only ever comes up
+afterwards as TF2BD's sniper child. The two setups also collide (they fight over the
+same Steam launch options; with both configured the entry launches TF2BD and TF2 never
+comes up).
+
+- **Option 1 (leaning: cleaner long run, less code):** deprecate the launch button,
+  the sniper path, and the `-forward`/`IsLaunchedFromSteam`/`ForwardedCommandLine`
+  machinery. Document instead: put TF2BD's required params into TF2's Steam launch
+  options, launch TF2 from Steam, run TF2BD standalone (RCON attach; static password
+  via `m_RconStaticPassword`; the setup flow emits the launch-options string instead
+  of launching). Overlay comes for free on both OSes. Costs: loses one-click, needs a
+  migration note for feature users.
+- **Option 2:** keep the sniper launch and inject the overlay ourselves: `LD_PRELOAD`
+  with `$SteamDir/ubuntu12_64/gameoverlayrenderer.so` + `SteamAppId=440`, plus sniper's
+  `--ld-preload=` flag (the runtime supports carrying preload modules into the
+  container; `--keep-game-overlay` alone is not enough, it only stops pressure-vessel
+  from *disabling* an already-preloaded overlay). Needs a live-game test to confirm the
+  overlay can reach the Steam client's IPC from inside pressure-vessel.
+
 ## (Unhinged) Ideas
 random bullshit, go!
 
