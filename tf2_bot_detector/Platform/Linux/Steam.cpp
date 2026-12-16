@@ -34,7 +34,17 @@ tf2_bot_detector::SteamID tf2_bot_detector::Platform::GetCurrentActiveSteamID()
 		time_t last_time = 0;
 
 		for (const auto& [steamidStr, accountEntry] : LoginUserRoot.childs) {
-			time_t timestamp = std::stol(accountEntry.get()->attribs.at("Timestamp"));
+			time_t timestamp = 0;
+
+			// this is "Timestamp" in windows, but "timestamp" in linux, i'm not sure what's going on with the
+			// inconsistency, but we'll try "timestamp" first then try "Timestamp", and then move on to errors.
+			// see issue #59
+			try {
+				timestamp = std::stol(accountEntry.get()->attribs.at("timestamp"));
+			}
+			catch (std::out_of_range) {
+				timestamp = std::stol(accountEntry.get()->attribs.at("Timestamp"));
+			}
 
 			if (last_time == 0 || timestamp > last_time) {
 				returnUser = SteamID(steamidStr);
@@ -42,8 +52,8 @@ tf2_bot_detector::SteamID tf2_bot_detector::Platform::GetCurrentActiveSteamID()
 			}
 		}
 	}
-	catch (...) {
-		// do error stuff
+	catch (std::exception e) {
+		LogError(fmt::format("Failed to get steamid! what: {}", e.what()));
 	}
 
 
