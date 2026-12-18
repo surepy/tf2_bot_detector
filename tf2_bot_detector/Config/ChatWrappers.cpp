@@ -87,7 +87,7 @@ static constexpr const InvisCharsEntry INVISIBLE_CHARS[] =
 	INVIS_CHAR_SEQ("\u200B"),
 	INVIS_CHAR_SEQ("\uFEFF"),
 
-	INVIS_CHAR_SEQ("\u000B"), // U+000B LINE TABULATION
+	// NVIS_CHAR_SEQ("\u000B"), // U+000B LINE TABULATION - fucks up text selection in windows
 	INVIS_CHAR_SEQ("\u000C"), // U+000C FORM FEED
 
 	INVIS_CHAR_SEQ("\u00AD"), // U+00AD SOFT HYPHEN
